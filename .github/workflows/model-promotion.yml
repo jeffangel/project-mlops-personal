@@ -1,0 +1,32 @@
+name: "S12 · Recibir candidato (mock)"
+run-name: "S12 mock · MLflow v${{ github.event.client_payload.model_version }} · ${{ github.event.client_payload.run_id }}"
+on:
+  repository_dispatch:
+    types: [model-candidate-ready]
+permissions: {}
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Validar metadatos sin consultar GCP
+        env:
+          EXPECTED_BUCKET: ${{ vars.GEM_BUCKET }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          p = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["client_payload"]
+          b = os.environ["EXPECTED_BUCKET"]
+          model = "customer-repurchase-classifier"
+          if not b or p["model_name"] != model:
+              raise SystemExit("Revisa la variable GEM_BUCKET y el modelo")
+          for key, pattern in [("model_version", "[1-9][0-9]*"), ("run_id", "[0-9a-f]{32}"), ("sha256", "[0-9a-f]{64}")]:
+              if not re.fullmatch(pattern, p[key]):
+                  raise SystemExit("Campo inválido: " + key)
+          uri = f"gs://{b}/models/{model}/mlflow-v{p['model_version']}/{p['run_id']}/bundle/"
+          if p["artifact_uri"] != uri:
+              raise SystemExit("Ruta no autorizada")
+          Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(
+              f"### Candidato recibido · simulación\n\nBundle `{uri}`\n\nSHA-256 `{p['sha256']}`\n\nSin registro ni despliegue cloud.\n")
+          PY
